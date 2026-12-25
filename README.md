@@ -76,7 +76,7 @@ Vapi Voice AI Assistant
 FastAPI REST API
  |
  v
-PostgreSQL Database (Render managed instance)
+PostgreSQL Database (Neon)
 ```
 
 **Separation of concerns:**
@@ -96,8 +96,8 @@ This means the voice agent and the REST API both go through the exact same valid
 | Telephony + Voice AI | **Vapi** | Abstracts STT/TTS/telephony entirely, letting development time go into prompt engineering and tool design rather than reimplementing speech infrastructure — the fastest path to a working, natural-sounding agent within a tight time budget. |
 | Backend | **FastAPI** | Async-first, built-in request validation via Pydantic, automatic OpenAPI docs (`/docs`), and minimal boilerplate for a small REST surface like this. |
 | Validation | **Pydantic field validators** | Centralizes every normalization/validation rule (phone digits, date bounds, state abbreviations, ZIP format) in one place, shared by both the API and any future client — not duplicated in the voice prompt. |
-| Database | **PostgreSQL (Render managed)** | Originally built against SQLite for local simplicity, but migrated to managed Postgres for production — see "Known Limitations & Trade-offs" below for why this mattered. |
-| Hosting | **Render** | Zero-config deploys from GitHub, free-tier friendly for a take-home assessment, built-in managed Postgres in the same region as the web service. |
+| Database | **PostgreSQL (Neon)** | Originally built against SQLite for local simplicity, but migrated to managed Postgres for production — see "Known Limitations & Trade-offs" below for why this mattered. |
+| Hosting | **Render** | Zero-config deploys from GitHub, free-tier friendly for a take-home assessment. |
 
 ---
 
@@ -339,13 +339,14 @@ pip install -r requirements.txt
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | No (defaults to local SQLite) | Postgres connection string in production. Falls back to `sqlite:///./patients.db` if unset, so local dev needs no external database. |
+| `API_KEY` | No | When set, every `/patients` route requires the same value in an `X-API-Key` header. When unset, the API is open, so use test data only. |
 
 Example `.env` for local development:
 ```env
 DATABASE_URL=sqlite:///./patients.db
 ```
 
-No API keys are hardcoded anywhere in the codebase — the only secret in play is `DATABASE_URL`, which is set as an environment variable on Render, not committed.
+No API keys are hardcoded anywhere in the codebase — the secrets (`DATABASE_URL` and the optional `API_KEY`) are set as environment variables on Render, not committed.
 
 ## Run Application
 
@@ -363,7 +364,8 @@ http://127.0.0.1:8000
 # Deployment
 
 - **Backend:** FastAPI app deployed on Render, auto-deploying from GitHub on push to `main`.
-- **Database:** Render-managed PostgreSQL instance, same region (Virginia) as the web service for low-latency private networking.
+- **Database:** PostgreSQL on Neon, in the same region (Virginia) as the web service. The free database sleeps when idle, so the app checks each pooled connection before using it.
+- **Cold starts:** the free Render service also sleeps when idle, so the first request can take a minute or so.
 - **Start command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 - **Voice layer:** Vapi assistant configured with `find_patient_by_phone` and `create_patient` as REST tools pointing at the deployed API.
 
@@ -375,6 +377,12 @@ This section documents real issues found and fixed during development and testin
 
 **Database engine — SQLite → PostgreSQL migration.**
 The system was initially built against local SQLite for simplicity. During testing, this surfaced a real persistence bug: Render's free-tier web service filesystem is ephemeral, so the SQLite file was wiped on every redeploy — meaning a patient registered before a redeploy would silently vanish. This was caught during testing (a caller who had "already registered" got a false "not found"), root-caused to the ephemeral disk, and fixed by migrating to a managed Postgres instance with the connection selected via a `DATABASE_URL` environment variable (falling back to SQLite for local dev, where ephemeral storage isn't an issue). This is the single most important trade-off decision in the project: SQLite was the right shortcut for local development speed, but wrong for the "must survive restarts" requirement in production.
+
+**Free database expiry — Render Postgres → Neon.**
+The production database first ran on Render's free Postgres, which expires after 30 days and is then deleted. When that happened the app could no longer start, because it connects to the database at startup. The database now runs on Neon, whose free plan does not expire.
+
+**No login by default.**
+The demo API is open unless `API_KEY` is set, so it should only hold made-up patients. If the key is enabled, the Vapi tools must send it in the `X-API-Key` header.
 
 **Tool URL parameter binding.**
 An early version of the `find_patient_by_phone` Vapi tool had its path parameter templated incorrectly, causing it to send the literal string `phone_number` instead of the caller's actual digits. This was caught via a repeating, identical validation error across multiple test calls regardless of caller input — diagnosed by comparing backend logs (which showed zero incoming requests matching the caller's real number) against the tool's raw outgoing request, and fixed by correcting the URL template.
