@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from ..auth import require_api_key
 from ..database import get_db
 from .. import crud, schemas
 
@@ -15,7 +16,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/patients",
-    tags=["Patients"]
+    tags=["Patients"],
+    dependencies=[Depends(require_api_key)],
 )
 
 
