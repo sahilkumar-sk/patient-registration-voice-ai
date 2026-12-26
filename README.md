@@ -1,4 +1,3 @@
-```markdown
 # Patient Registration Voice AI Agent
 
 A voice-powered patient registration and receptionist system built using **FastAPI**, **PostgreSQL**, and **Vapi Voice AI**.
@@ -506,4 +505,3 @@ PostgreSQL Database (persistent across restarts/redeploys)
 ```
 
 The system supports new patient registration, existing patient lookup, safe information confirmation, graceful duplicate handling, and appointment request collection — with the specific bugs found and fixed during development documented above rather than glossed over.
-```
